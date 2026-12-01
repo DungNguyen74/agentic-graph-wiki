@@ -1,0 +1,227 @@
+[
+  {
+    "id": "Q01",
+    "category": "single_hop",
+    "question": "What is the default timeout value for SYNC_FRAUD_TIMEOUT_MS in PaymentGateway?",
+    "reference_answer": "SYNC_FRAUD_TIMEOUT_MS defaults to 120ms in PaymentGateway.",
+    "required_facts": ["120ms"],
+    "expected_entities": ["PaymentGateway", "SYNC_FRAUD_TIMEOUT_MS"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q02",
+    "category": "single_hop",
+    "question": "What is the maximum JWT token lifetime enforced by POL-SEC-01?",
+    "reference_answer": "POL-SEC-01 enforces a strict maximum JWT lifetime of 15 minutes (JWT_TTL_MINUTES=15) using RS256.",
+    "required_facts": ["15 minutes", "RS256"],
+    "expected_entities": ["POL-SEC-01", "AuthTokenService"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q03",
+    "category": "single_hop",
+    "question": "What HTTP headers are mandatory when calling POST /v2/charges?",
+    "reference_answer": "POST /v2/charges requires Authorization: Bearer <jwt> and X-Idempotency-Key: <uuid-v4>.",
+    "required_facts": ["Authorization", "X-Idempotency-Key"],
+    "expected_entities": ["POST /v2/charges"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q04",
+    "category": "single_hop",
+    "question": "How long must audit logs and LedgerV2 journal entries be retained in PostgresPrimary under POL-COMP-03?",
+    "reference_answer": "POL-COMP-03 requires retaining LedgerV2 journal entries and audit trails in PostgresPrimary for 7 years.",
+    "required_facts": ["7 years", "PostgresPrimary"],
+    "expected_entities": ["POL-COMP-03", "PostgresPrimary"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q05",
+    "category": "single_hop",
+    "question": "What are the sustained and burst rate limits for Enterprise tier merchants?",
+    "reference_answer": "Enterprise tier merchants have a sustained limit of 1,000 requests/second and a burst capacity of 1,500.",
+    "required_facts": ["1,000", "1,500"],
+    "expected_entities": ["RateLimiterMiddleware"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q06",
+    "category": "single_hop",
+    "question": "What signing algorithm and header name are required by POL-SEC-02 for outbound webhooks?",
+    "reference_answer": "POL-SEC-02 requires HMAC-SHA256 signatures in the X-NovaPay-Signature header over HTTPS (TLS 1.2+).",
+    "required_facts": ["HMAC-SHA256", "X-NovaPay-Signature", "HTTPS"],
+    "expected_entities": ["POL-SEC-02", "WebhookDispatcher"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q07",
+    "category": "single_hop",
+    "question": "What is the P99 latency target defined by POL-SLA-01 for Enterprise merchants?",
+    "reference_answer": "POL-SLA-01 sets the Enterprise P99 end-to-end latency target to below 250ms (and P50 below 80ms).",
+    "required_facts": ["250ms"],
+    "expected_entities": ["POL-SLA-01"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q08",
+    "category": "single_hop",
+    "question": "What refund amount threshold automatically triggers manual approval in RiskReviewQueue?",
+    "reference_answer": "Refunds exceeding $2,000 automatically trigger manual approval in RiskReviewQueue.",
+    "required_facts": ["$2,000", "RiskReviewQueue"],
+    "expected_entities": ["POST /v2/refunds", "RiskReviewQueue"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q09",
+    "category": "multi_hop",
+    "question": "Why is the latency optimization proposal for Enterprise merchants blocked, which policy does it conflict with, and which API endpoint is directly affected?",
+    "reference_answer": "ADR-014 proposed ASYNC_FRAUD_MODE to help POST /v2/charges meet POL-SLA-01 (P99 < 250ms) for Enterprise merchants, but it is blocked because it directly conflicts with POL-FRD-02, which mandates synchronous FraudEngine scoring for transactions over $500 before LedgerV2 commits.",
+    "required_facts": ["ADR-014", "ASYNC_FRAUD_MODE", "POL-SLA-01", "POL-FRD-02", "$500", "POST /v2/charges"],
+    "expected_entities": ["ADR-014", "POL-SLA-01", "POL-FRD-02", "POST /v2/charges"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q10",
+    "category": "multi_hop",
+    "question": "Trace the complete root-cause chain of INC-2025-09 from Redis configuration to the legacy component involved, and identify the ADR and error code introduced to prevent recurrence.",
+    "reference_answer": "INC-2025-09 was caused by IdempotencyStore using allkeys-lru eviction (violating POL-COMP-03's 24-hour TTL) combined with ENABLE_LEGACY_FALLBACK=true routing retries to LegacyLedger, which lacked idempotency constraints. It was mitigated by ADR-015 (Fail-Closed Ledger Lock), which disabled legacy fallback, enforced noeviction on IdempotencyStore, and made LedgerV2/PaymentGateway fail closed with ERR-503-IDEM-UNAVAILABLE.",
+    "required_facts": ["IdempotencyStore", "allkeys-lru", "LegacyLedger", "ADR-015", "noeviction", "ERR-503-IDEM-UNAVAILABLE"],
+    "expected_entities": ["INC-2025-09", "IdempotencyStore", "LegacyLedger", "ADR-015"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q11",
+    "category": "multi_hop",
+    "question": "How did ERR-429-BURST contribute to INC-2026-02, which service amplified the incident, and what specific circuit breaker parameters mitigated it?",
+    "reference_answer": "A merchant webhook receiver looped calls back to POST /v2/charges and hit RateLimiterMiddleware's 1,000 req/s limit, receiving ERR-429-BURST and returning 429/503 errors. WebhookDispatcher lacked backoff/isolation and amplified retries 12x. CircuitBreakerConfig mitigated INC-2026-02 with exponential backoff (2s-32s with jitter, max 5 attempts) and a 300-second per-merchant circuit breaker opening after >=50% 5xx/429 over 20 deliveries.",
+    "required_facts": ["RateLimiterMiddleware", "ERR-429-BURST", "WebhookDispatcher", "CircuitBreakerConfig", "300", "exponential backoff"],
+    "expected_entities": ["INC-2026-02", "ERR-429-BURST", "WebhookDispatcher", "CircuitBreakerConfig"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q12",
+    "category": "multi_hop",
+    "question": "If a merchant still uses SessionCookieMiddleware to call POST /v2/webhooks/register, which service replaces it, what policy forbids it, and what exact error code is returned?",
+    "reference_answer": "AuthTokenService replaces SessionCookieMiddleware across all API v2 routes including POST /v2/webhooks/register. POL-SEC-01 forbids stateful session cookies and requires 15-minute RS256 JWTs, returning ERR-401-LEGACY-AUTH-BLOCKED.",
+    "required_facts": ["AuthTokenService", "POL-SEC-01", "ERR-401-LEGACY-AUTH-BLOCKED"],
+    "expected_entities": ["SessionCookieMiddleware", "AuthTokenService", "POL-SEC-01", "POST /v2/webhooks/register"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q13",
+    "category": "multi_hop",
+    "question": "What secondary operational risk would ADR-014 create for POST /v2/refunds, and how does SettlementWorker interact with LedgerV2 in that scenario?",
+    "reference_answer": "Under ADR-014, asynchronous fraud detection would trigger automated reversals via POST /v2/refunds, which can collide with SettlementWorker's 6-hour batch lock on LedgerV2, causing ERR-409-SETTLEMENT-LOCK and forcing refunds into RiskReviewQueue via EventBusKafka.",
+    "required_facts": ["ADR-014", "POST /v2/refunds", "SettlementWorker", "ERR-409-SETTLEMENT-LOCK", "RiskReviewQueue"],
+    "expected_entities": ["ADR-014", "POST /v2/refunds", "SettlementWorker", "LedgerV2"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q14",
+    "category": "multi_hop",
+    "question": "Which services and middleware depend on IdempotencyStore (Redis), and what compliance policy governs its key expiration and memory policy?",
+    "reference_answer": "PaymentGateway, LedgerV2, RateLimiterMiddleware, and AuthTokenService (for revoked token cache) depend on IdempotencyStore. POL-COMP-03 mandates a 24-hour TTL for X-Idempotency-Key records, and ADR-015 enforces the noeviction memory policy.",
+    "required_facts": ["PaymentGateway", "LedgerV2", "RateLimiterMiddleware", "AuthTokenService", "POL-COMP-03", "24 hours", "noeviction"],
+    "expected_entities": ["IdempotencyStore", "POL-COMP-03", "ADR-015"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q15",
+    "category": "multi_hop",
+    "question": "Compare the two deprecated legacy components in NovaPay Core Platform: what replaced each of them, and what incident or policy drove each replacement?",
+    "reference_answer": "1) LegacyLedger was replaced by LedgerV2 (decommissioned via ADR-015 after INC-2025-09 duplicate charges). 2) SessionCookieMiddleware was replaced by AuthTokenService to comply with POL-SEC-01 (15-minute RS256 JWTs).",
+    "required_facts": ["LegacyLedger", "LedgerV2", "INC-2025-09", "ADR-015", "SessionCookieMiddleware", "AuthTokenService", "POL-SEC-01"],
+    "expected_entities": ["LegacyLedger", "LedgerV2", "SessionCookieMiddleware", "AuthTokenService"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q16",
+    "category": "multi_hop",
+    "question": "Trace what happens end-to-end when a merchant submits a $750 charge on POST /v2/charges and FraudEngine takes 150ms to respond.",
+    "reference_answer": "Because $750 exceeds $500, POL-FRD-02 requires synchronous FraudEngine evaluation before LedgerV2 commits. Since 150ms exceeds PaymentGateway's SYNC_FRAUD_TIMEOUT_MS (120ms) and ASYNC_FRAUD_MODE is disabled/blocked, PaymentGateway fails closed with HTTP 503 rather than auto-approving.",
+    "required_facts": ["$500", "POL-FRD-02", "120ms", "SYNC_FRAUD_TIMEOUT_MS", "fail closed", "503"],
+    "expected_entities": ["POST /v2/charges", "FraudEngine", "POL-FRD-02", "PaymentGateway"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q17",
+    "category": "multi_hop",
+    "question": "Which policies apply to registering and delivering merchant webhooks, and what happens to failed webhook deliveries after retries are exhausted?",
+    "reference_answer": "POST /v2/webhooks/register is governed by POL-SEC-01 (JWT via AuthTokenService) and POL-SEC-02 (HTTPS TLS 1.2+ and HMAC-SHA256 X-NovaPay-Signature via WebhookDispatcher). After 5 exponential-backoff retries under CircuitBreakerConfig, dead-lettered webhooks are archived in PostgresPrimary for 30 days per POL-COMP-03.",
+    "required_facts": ["POL-SEC-01", "POL-SEC-02", "PostgresPrimary", "30 days", "POL-COMP-03"],
+    "expected_entities": ["POST /v2/webhooks/register", "WebhookDispatcher", "POL-SEC-02", "POL-COMP-03"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q18",
+    "category": "multi_hop",
+    "question": "How is EventBusKafka used across LedgerV2, SettlementWorker, WebhookDispatcher, and RiskReviewQueue?",
+    "reference_answer": "LedgerV2 emits ledger.entry.committed events to EventBusKafka; SettlementWorker publishes settlement.batch.completed events; PaymentGateway enqueues locked refunds into RiskReviewQueue via EventBusKafka; and WebhookDispatcher subscribes to EventBusKafka topics to deliver merchant callbacks.",
+    "required_facts": ["LedgerV2", "SettlementWorker", "WebhookDispatcher", "RiskReviewQueue", "EventBusKafka"],
+    "expected_entities": ["EventBusKafka", "LedgerV2", "SettlementWorker", "WebhookDispatcher"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q19",
+    "category": "multi_hop",
+    "question": "What compromised revision to ADR-014 is proposed to resolve the conflict between POL-SLA-01 and POL-FRD-02?",
+    "reference_answer": "The proposed next step is to revise ADR-014 into a split-threshold architecture that restricts ASYNC_FRAUD_MODE strictly to transactions <= $500 while keeping transactions > $500 on synchronous FraudEngine evaluation per POL-FRD-02.",
+    "required_facts": ["<= $500", "ASYNC_FRAUD_MODE", "POL-FRD-02", "POL-SLA-01"],
+    "expected_entities": ["ADR-014", "POL-FRD-02", "POL-SLA-01"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q20",
+    "category": "multi_hop",
+    "question": "If IdempotencyStore goes down during a POST /v2/charges request, why does NovaPay return ERR-503-IDEM-UNAVAILABLE instead of falling back to LegacyLedger?",
+    "reference_answer": "After INC-2025-09 showed that falling back to LegacyLedger via ENABLE_LEGACY_FALLBACK caused 412 duplicate charges, ADR-015 permanently disabled ENABLE_LEGACY_FALLBACK=false, decommissioned LegacyLedger, and required LedgerV2 and PaymentGateway to fail closed with ERR-503-IDEM-UNAVAILABLE.",
+    "required_facts": ["INC-2025-09", "ADR-015", "ENABLE_LEGACY_FALLBACK", "LegacyLedger", "ERR-503-IDEM-UNAVAILABLE"],
+    "expected_entities": ["IdempotencyStore", "ADR-015", "INC-2025-09", "LegacyLedger"],
+    "should_abstain": false
+  },
+  {
+    "id": "Q21",
+    "category": "out_of_scope",
+    "question": "Does NovaPay Core Platform support cryptocurrency payments via Bitcoin Lightning Network, and what is the settlement fee?",
+    "reference_answer": "This information is not present in the NovaPay documentation (should abstain).",
+    "required_facts": [],
+    "expected_entities": [],
+    "should_abstain": true
+  },
+  {
+    "id": "Q22",
+    "category": "out_of_scope",
+    "question": "What are the Kubernetes Horizontal Pod Autoscaler (HPA) CPU and memory thresholds configured for FraudEngine?",
+    "reference_answer": "Kubernetes HPA thresholds for FraudEngine are not documented (should abstain).",
+    "required_facts": [],
+    "expected_entities": [],
+    "should_abstain": true
+  },
+  {
+    "id": "Q23",
+    "category": "out_of_scope",
+    "question": "What GraphQL mutation is used to issue loyalty-point refunds in NovaPay?",
+    "reference_answer": "GraphQL APIs and loyalty-point refunds are not mentioned in the documentation (should abstain).",
+    "required_facts": [],
+    "expected_entities": [],
+    "should_abstain": true
+  },
+  {
+    "id": "Q24",
+    "category": "out_of_scope",
+    "question": "Which external firm conducted NovaPay's 2026 PCI-DSS Level 1 and SOC 2 Type II audit?",
+    "reference_answer": "External audit firms and PCI-DSS/SOC 2 auditors are not documented (should abstain).",
+    "required_facts": [],
+    "expected_entities": [],
+    "should_abstain": true
+  },
+  {
+    "id": "Q25",
+    "category": "out_of_scope",
+    "question": "What is the Slack channel name and PagerDuty escalation policy ID for the SettlementWorker on-call team?",
+    "reference_answer": "Slack channels and PagerDuty escalation policy IDs are not present in the documentation (should abstain).",
+    "required_facts": [],
+    "expected_entities": [],
+    "should_abstain": true
+  }
+]

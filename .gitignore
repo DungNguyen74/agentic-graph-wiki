@@ -1,0 +1,21 @@
+# Environment & secrets
+.env
+.venv/
+venv/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Local vector store & caches (reproducible via `python -m src.cli build`)
+storage/chroma_db/
+storage/index_cache.json
+storage/*.html
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
