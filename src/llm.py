@@ -132,7 +132,28 @@ class GeminiClient:
             total_tokens=int(getattr(meta, "total_token_count", 0) or 0),
         )
 
-    def _call_with_retry(self, fn, max_retries: int = 5):
+    def _candidate_models_for_tier(self, tier: ModelTier) -> list[str]:
+        """Return ordered primary + fallback models for resilience against 503 spikes."""
+        primary = self._model_for_tier(tier)
+        if tier == "fast":
+            candidates = [primary, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+        else:
+            candidates = [
+                primary,
+                "gemini-3.5-flash",
+                self.settings.gemini_fast_model,
+                "gemini-3.5-flash-lite",
+            ]
+        # Deduplicate preserving order
+        seen: set[str] = set()
+        ordered: list[str] = []
+        for m in candidates:
+            if m and m not in seen:
+                seen.add(m)
+                ordered.append(m)
+        return ordered
+
+    def _call_with_retry(self, fn, max_retries: int = 4):
         last_err = None
         for attempt in range(max_retries):
             try:
@@ -141,8 +162,24 @@ class GeminiClient:
                 last_err = exc
                 msg = str(exc)
                 lower = msg.lower()
+                # Fast-fail on 503 UNAVAILABLE after 1 retry so fallback model can take over quickly
+                if ("503" in lower or "unavailable" in lower) and attempt >= 1:
+                    raise
                 is_transient = any(
-                    k in lower for k in ("429", "rate", "quota", "resource_exhausted", "503", "500", "timeout")
+                    k in lower
+                    for k in (
+                        "429",
+                        "rate",
+                        "quota",
+                        "resource_exhausted",
+                        "503",
+                        "500",
+                        "timeout",
+                        "disconnected",
+                        "remoteprotocol",
+                        "connection",
+                        "reset",
+                    )
                 )
                 if not is_transient or attempt == max_retries - 1:
                     raise
@@ -165,6 +202,29 @@ class GeminiClient:
             return types.ThinkingConfig(thinking_level=level)
         return types.ThinkingConfig(thinking_budget=budget)
 
+    def _invoke_with_fallback(self, tier: ModelTier, build_fn):
+        """Try primary model then fallback candidates on 503/404/quota errors."""
+        last_err = None
+        for model in self._candidate_models_for_tier(tier):
+            try:
+                return self._call_with_retry(lambda m=model: build_fn(m, include_thinking=True))
+            except Exception as exc:  # noqa: BLE001
+                err_lower = str(exc).lower()
+                if "thinking" in err_lower or "invalid_argument" in err_lower:
+                    try:
+                        return self._call_with_retry(lambda m=model: build_fn(m, include_thinking=False))
+                    except Exception as inner_exc:  # noqa: BLE001
+                        last_err = inner_exc
+                        inner_lower = str(inner_exc).lower()
+                        if any(k in inner_lower for k in ("503", "unavailable", "404", "not_found")):
+                            continue
+                        raise
+                last_err = exc
+                if any(k in err_lower for k in ("503", "unavailable", "404", "not_found")):
+                    continue
+                raise
+        raise last_err  # pragma: no cover
+
     def generate_structured(
         self,
         prompt: str,
@@ -177,9 +237,8 @@ class GeminiClient:
         from google.genai import types
 
         client = self._get_client()
-        model = self._model_for_tier(tier)
 
-        def _invoke(include_thinking: bool):
+        def _invoke(model: str, include_thinking: bool):
             cfg_kwargs: dict[str, Any] = {
                 "temperature": temperature,
                 "response_mime_type": "application/json",
@@ -196,15 +255,7 @@ class GeminiClient:
                 config=config,
             )
 
-        try:
-            response = self._call_with_retry(lambda: _invoke(include_thinking=True))
-        except Exception as exc:  # noqa: BLE001
-            err_lower = str(exc).lower()
-            if "thinking" in err_lower or "invalid_argument" in err_lower:
-                response = self._call_with_retry(lambda: _invoke(include_thinking=False))
-            else:
-                raise
-
+        response = self._invoke_with_fallback(tier, _invoke)
         self._record_usage(tier, response)
         parsed = getattr(response, "parsed", None)
         if isinstance(parsed, schema):
@@ -223,9 +274,8 @@ class GeminiClient:
         from google.genai import types
 
         client = self._get_client()
-        model = self._model_for_tier(tier)
 
-        def _invoke(include_thinking: bool):
+        def _invoke(model: str, include_thinking: bool):
             cfg_kwargs: dict[str, Any] = {"temperature": temperature}
             if system_instruction:
                 cfg_kwargs["system_instruction"] = system_instruction
@@ -237,15 +287,7 @@ class GeminiClient:
                 config=types.GenerateContentConfig(**cfg_kwargs),
             )
 
-        try:
-            response = self._call_with_retry(lambda: _invoke(include_thinking=True))
-        except Exception as exc:  # noqa: BLE001
-            err_lower = str(exc).lower()
-            if "thinking" in err_lower or "invalid_argument" in err_lower:
-                response = self._call_with_retry(lambda: _invoke(include_thinking=False))
-            else:
-                raise
-
+        response = self._invoke_with_fallback(tier, _invoke)
         self._record_usage(tier, response)
         return (getattr(response, "text", None) or "").strip()
 

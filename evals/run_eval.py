@@ -137,8 +137,24 @@ def run_benchmark(
     baseline = NaiveVectorRAG(vector_store=vector_store, llm=llm, top_k=cfg.vector_top_k)
     agent = AgenticGraphWiki.from_settings(settings=cfg, llm=llm)
 
-    records: list[EvalResultRecord] = []
+    results_dir = cfg.evals_dir / "results"
+    results_dir.mkdir(parents=True, exist_ok=True)
+    report_json = results_dir / "benchmark_report.json"
+    report_md = results_dir / "benchmark_summary.md"
+
+    records_by_id: dict[str, EvalResultRecord] = {}
+    if report_json.exists() and limit is None and category is None:
+        try:
+            existing = json.loads(report_json.read_text(encoding="utf-8"))
+            for item in existing.get("records", []):
+                rec = EvalResultRecord.model_validate(item)
+                records_by_id[rec.case_id] = rec
+        except Exception:  # noqa: BLE001
+            records_by_id = {}
+
     for idx, case in enumerate(cases, start=1):
+        if case.id in records_by_id:
+            continue
         if progress_callback:
             progress_callback(idx, len(cases), case)
 
@@ -148,36 +164,38 @@ def run_benchmark(
         base_score = judge_answer(llm, case, base_res["answer"], base_res["abstained"])
         agent_score = judge_answer(llm, case, agent_res["answer"], agent_res["abstained"])
 
-        records.append(
-            EvalResultRecord(
-                case_id=case.id,
-                category=case.category,
-                question=case.question,
-                baseline_answer=base_res["answer"],
-                baseline_score=base_score,
-                baseline_tokens=base_res["token_usage"]["total_tokens"],
-                baseline_latency_sec=base_res["latency_sec"],
-                agent_answer=agent_res["answer"],
-                agent_score=agent_score,
-                agent_tokens=agent_res["token_usage"]["total_tokens"],
-                agent_latency_sec=agent_res["latency_sec"],
-                agent_steps=agent_res["steps"],
-                agent_visited_nodes=agent_res["visited_nodes"],
-            )
+        rec = EvalResultRecord(
+            case_id=case.id,
+            category=case.category,
+            question=case.question,
+            baseline_answer=base_res["answer"],
+            baseline_score=base_score,
+            baseline_tokens=base_res["token_usage"]["total_tokens"],
+            baseline_latency_sec=base_res["latency_sec"],
+            agent_answer=agent_res["answer"],
+            agent_score=agent_score,
+            agent_tokens=agent_res["token_usage"]["total_tokens"],
+            agent_latency_sec=agent_res["latency_sec"],
+            agent_steps=agent_res["steps"],
+            agent_visited_nodes=agent_res["visited_nodes"],
+        )
+        records_by_id[case.id] = rec
+
+        ordered_records = [records_by_id[c.id] for c in cases if c.id in records_by_id]
+        report_json.write_text(
+            json.dumps(
+                {
+                    "summary": summarize_records(ordered_records),
+                    "records": [r.model_dump(mode="json") for r in ordered_records],
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
         )
 
+    records = [records_by_id[c.id] for c in cases if c.id in records_by_id]
     summary = summarize_records(records)
-    results_dir = cfg.evals_dir / "results"
-    results_dir.mkdir(parents=True, exist_ok=True)
-
-    report_json = results_dir / "benchmark_report.json"
-    report_md = results_dir / "benchmark_summary.md"
-
-    payload = {
-        "summary": summary,
-        "records": [r.model_dump(mode="json") for r in records],
-    }
-    report_json.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     report_md.write_text(render_markdown_report(summary, records), encoding="utf-8")
 
     return {

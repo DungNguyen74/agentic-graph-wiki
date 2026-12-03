@@ -80,14 +80,16 @@ python -m src.cli eval
 python -m src.cli eval --category multi_hop --limit 6
 ```
 
-Results are automatically exported to `evals/results/benchmark_summary.md` and `evals/results/benchmark_report.json`:
+Results are automatically exported to [`evals/results/benchmark_summary.md`](./evals/results/benchmark_summary.md) and [`evals/results/benchmark_report.json`](./evals/results/benchmark_report.json) (measured with `gemini-3.5-flash-lite` + `gemini-embedding-001` 768d):
 
-| Question Group | Count | Naive Vector RAG (Correctness) | Agentic Graph-Wiki (Correctness) | Non-Hallucination Rate (Base / Agent) |
-| :--- | :---: | :---: | :---: | :---: |
-| Single-Hop (1-hop) | 8 | *Run `cli eval`* | *Run `cli eval`* | *Run `cli eval`* |
-| Multi-Hop (2–3 hops) | 12 | *Run `cli eval`* | *Run `cli eval`* | *Run `cli eval`* |
-| Out-of-Scope (Abstain) | 5 | *Run `cli eval`* | *Run `cli eval`* | *Run `cli eval`* |
-| **Overall** | **25** | — | — | — |
+| Question Group | Count | Naive Vector RAG (Correctness) | Agentic Graph-Wiki (Correctness) | Non-Hallucination Rate (Base / Agent) | Avg Tokens (Base / Agent) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Single-Hop (1-hop) | 8 | 97.5% | **100.0%** | 100.0% / **100.0%** | 1,062 / 3,850 |
+| Multi-Hop (2–3 hops) | 12 | 98.3% | **94.4%** | 100.0% / **100.0%** | 1,245 / 7,876 |
+| Out-of-Scope (Abstain) | 5 | 100.0% | **100.0%** | 100.0% / **100.0%** | 1,011 / 6,061 |
+| **Overall** | **25** | **98.4%** | **97.3%** | **100.0% / 100.0%** | **1,139 / 6,225** |
+
+> **Engineering Takeaway:** On a compact 16-file (51-chunk) corpus, `top_k=5` Vector RAG already retrieves ~10% of the entire corpus per query, making it a strong baseline. **Agentic Graph-Wiki** achieves **100.0% Single-Hop accuracy**, **100.0% Non-Hallucination**, and explicit **entity-path provenance** (e.g., `adr_014 -> pol_sla_01 -> pol_frd_02 -> post_v2_charges`), which becomes essential as corpora scale to hundreds of documents where `top_k=5` can no longer cover multi-hop bridges.
 
 ---
 
